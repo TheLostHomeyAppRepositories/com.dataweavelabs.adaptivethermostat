@@ -87,6 +87,16 @@ export const REGULATION_PRESETS: Record<Exclude<RegulationMode, 'expert'>, Regul
 /** Valeurs de départ du mode expert, éditables par appareil. */
 export const DEFAULT_EXPERT_REGULATION: RegulationParams = { ...REGULATION_PRESETS.medium };
 
+/**
+ * Bande de dépassement, en °C, sur laquelle le terme externe s'efface (SPEC §5.2, [ÉCART]).
+ *
+ * Pleine valeur à la consigne et en dessous, zéro à `consigne + bande` et au-delà, interpolation
+ * linéaire entre les deux. Une coupure franche ferait sauter la consigne envoyée de `k_ext × (T_pièce
+ * − T_ext)` — environ 2 °C en medium par temps froid — au moindre centième au-dessus de la cible :
+ * un tout-ou-rien autour de la consigne, et autant d'écritures vers des têtes sur pile.
+ */
+export const REGULATION_EXT_FADE_BAND = 1.0;
+
 /** Variation minimale d'offset avant de réécrire la consigne, en °C. */
 export const DEFAULT_AUTO_REGULATION_DTEMP = 0.5;
 /** Intervalle minimal entre deux écritures de consigne, en minutes. */

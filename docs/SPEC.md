@@ -393,7 +393,8 @@ si dt < 1 :       la boucle N'INTÈGRE PAS. L'offset est recalculé depuis l'err
                   sans l'incrémenter ni la décharger, puis on s'arrête là.
 
 erreur_cumulée  = clamp(erreur_cumulée + erreur × dt, ±accumulated_error_threshold)
-offset          = kp × erreur + ki × erreur_cumulée + k_ext × (T_pièce − T_extérieure)
+poids_ext       = clamp(1 − (T_pièce − consigne) / 1 °C, 0, 1)     ← [ÉCART], voir plus bas
+offset          = kp × erreur + ki × erreur_cumulée + poids_ext × k_ext × (T_pièce − T_extérieure)
 offset          = clamp(offset, ±offset_max)
 consigne_envoyée = consigne + offset
 ```
@@ -417,6 +418,18 @@ Deux autres, corrigés plus tard, après lecture de la source d'amont plutôt qu
   thermostats, et le plancher de la protection surchauffe y ramenait le diviseur à 1 — la protection ne
   protégeait plus rien. Les termes proportionnel et externe, eux, restent recalculés à chaque pas : ils
   ne dépendent que de la mesure courante, et les figer rendrait l'app sourde entre deux périodes.
+
+**[ÉCART] Le terme externe s'efface quand la pièce dépasse la consigne.** Chez VT il reste plein en
+dépassement. Par grand froid, il l'emporte alors sur l'erreur et sur l'intégrale saturée réunies : en
+medium, pièce à 23 °C pour 20 °C de consigne et −1 °C dehors, `−0,9 − 1 + 2,4 ≈ +0,5`, et la tête
+reçoit 20,5 °C (cas remonté sur le forum en décembre 2026). Une tête qui mesure plus froid que la
+pièce continue alors de chauffer une pièce déjà trop chaude. Le terme anticipe des pertes à
+compenser ; en dépassement il n'y a plus rien à compenser.
+
+L'effacement est **linéaire sur 1 °C** (`REGULATION_EXT_FADE_BAND`) : plein à la consigne et en
+dessous, nul à `consigne + 1 °C`. Une coupure franche ferait sauter la consigne envoyée d'environ 2 °C
+au moindre centième au-dessus de la cible. Sous la consigne, la sortie reste celle de l'amont au bit
+près ; la boucle intégrale n'est pas touchée. Le mode `strong` (`k_ext = 0`) n'est pas concerné.
 
 **Sans capteur de température extérieure, VT saute entièrement l'auto-régulation** et envoie la consigne
 nue. Le capteur extérieur étant optionnel (§2.1), c'est ce comportement qui est retenu : pas d'offset

@@ -490,6 +490,22 @@ test('mode consigne : l\'offset part vers l\'émetteur, la demande se lit sur l\
   assert.equal(outputs.demand.kind, 'active');
 });
 
+test('mode consigne, pièce 3 °C trop chaude par grand froid : la tête reçoit moins que la cible', () => {
+  // Forum, déc. 2026 : le terme externe poussait la consigne envoyée AU-DESSUS de la cible alors que
+  // la pièce dépassait déjà de 3 °C.
+  const world = inputs({
+    emitterMode: 'setpoint', emitterHeating: reading(true), roomTemp: reading(22), outdoorTemp: reading(-1),
+  });
+  const { outputs } = stepVTherm(freshState(), world, CONFIG, 0);
+
+  const target = outputs.capabilities.target_temperature as number;
+  assert.equal(target, 19);
+  assert.ok(
+    (outputs.setpointToEmitter as number) < target,
+    `consigne envoyée ${outputs.setpointToEmitter} pour une cible de ${target}`,
+  );
+});
+
 test('mode consigne, état de chauffe de l\'émetteur inconnu : la demande est unknown', () => {
   const world = inputs({ emitterMode: 'setpoint', emitterHeating: null });
   const { outputs } = stepVTherm(freshState(), world, CONFIG, 0);

@@ -5,7 +5,7 @@
 import type {
   RegulationInput, RegulationMode, RegulationParams, RegulationResult, RegulationState,
 } from './types.mjs';
-import { REGULATION_PRESETS } from './constants.mjs';
+import { REGULATION_EXT_FADE_BAND, REGULATION_PRESETS } from './constants.mjs';
 
 export function createRegulationState(): RegulationState {
   return { accumulatedError: 0, lastRegulationAtMs: null };
@@ -26,6 +26,25 @@ function sign(value: number): -1 | 0 | 1 {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Terme externe, effacé quand la pièce dépasse la consigne ([ÉCART] SPEC §5.2).
+ *
+ * `k_ext × (T_pièce − T_ext)` anticipe les pertes de la pièce vers l'extérieur : il pousse la
+ * consigne envoyée vers le haut pour que l'émetteur chauffe assez. C'est juste tant que la pièce
+ * manque de chaleur, et faux dès qu'elle en a trop. Chez l'amont il reste plein en dépassement, si
+ * bien que par grand froid il l'emporte sur l'erreur et sur l'intégrale saturée réunies : une pièce
+ * à 23 °C pour une cible de 20, extérieur à −1 °C, recevait 20,5 °C en medium (cas remonté sur le
+ * forum en décembre 2026). Une tête qui mesure plus froid que la pièce continuait alors de chauffer.
+ *
+ * L'effacement est progressif sur `REGULATION_EXT_FADE_BAND` : une coupure franche ferait une marche
+ * d'environ 2 °C à la traversée de la consigne. Sous la consigne rien ne change.
+ */
+function externalTerm(kExt: number, setpoint: number, roomTemp: number, outdoorTemp: number): number {
+  const overshoot = roomTemp - setpoint;
+  const weight = clamp(1 - overshoot / REGULATION_EXT_FADE_BAND, 0, 1);
+  return weight * kExt * (roomTemp - outdoorTemp);
 }
 
 export function computeOffset(input: RegulationInput, params: RegulationParams, state: RegulationState): RegulationResult {
@@ -67,7 +86,7 @@ export function computeOffset(input: RegulationInput, params: RegulationParams, 
    */
   if (state.lastRegulationAtMs !== null && dtPeriods < 1) {
     const held = clamp(
-      kp * erreur + ki * state.accumulatedError + kExt * (roomTemp - outdoorTemp),
+      kp * erreur + ki * state.accumulatedError + externalTerm(kExt, setpoint, roomTemp, outdoorTemp),
       -offsetMax,
       offsetMax,
     );
@@ -133,9 +152,9 @@ export function computeOffset(input: RegulationInput, params: RegulationParams, 
    * Les deux ne coïncident que lorsque la pièce est déjà à la consigne ; l'écart grandit
    * précisément quand on chauffe, c'est-à-dire quand ce terme compte. Il modélise les pertes
    * réelles de la pièce vers l'extérieur, qui dépendent de la température qu'elle a, pas de
-   * celle qu'on lui souhaite.
+   * celle qu'on lui souhaite. Au-dessus de la consigne il s'efface, voir `externalTerm`.
    */
-  const extTerm = kExt * (roomTemp - outdoorTemp);
+  const extTerm = externalTerm(kExt, setpoint, roomTemp, outdoorTemp);
   let offset = kp * erreur + ki * accumulatedError + extTerm;
   offset = clamp(offset, -offsetMax, offsetMax);
 

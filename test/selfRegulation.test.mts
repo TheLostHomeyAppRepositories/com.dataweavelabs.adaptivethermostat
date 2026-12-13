@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRegulationState, resolveRegulationParams, computeOffset } from '../lib/selfRegulation.mjs';
-import { REGULATION_PRESETS } from '../lib/constants.mjs';
+import { REGULATION_EXT_FADE_BAND, REGULATION_PRESETS } from '../lib/constants.mjs';
 import type { RegulationInput, RegulationMode, RegulationParams, RegulationState } from '../lib/types.mjs';
 
 const expertPreset: RegulationParams = REGULATION_PRESETS.medium; // valeur bidon, non utilisée par les modes préréglés
@@ -351,14 +351,20 @@ test('sous une période, l\'intégrale n\'avance pas — mais l\'offset reste vi
 // le disait. Ce test rejoue une trajectoire complète et compare à une réimplémentation littérale
 // de `pi_algorithm.py`, écrite ici en dix lignes. Si le portage dérive, il tombe.
 
-/** `PITemperatureRegulator.calculate_regulated_temperature`, transcrit littéralement. */
-function upstreamPi(acc: number, setpoint: number, room: number, ext: number, dt: number, p: RegulationParams) {
+/**
+ * `PITemperatureRegulator.calculate_regulated_temperature`, transcrit littéralement — à UN écart
+ * près, voulu et isolé dans `extWeight` : l'effacement du terme externe en dépassement
+ * ([ÉCART] SPEC §5.2). À `extWeight = 1` c'est l'amont mot pour mot.
+ */
+function upstreamPi(
+  acc: number, setpoint: number, room: number, ext: number, dt: number, p: RegulationParams, extWeight = 1,
+) {
   const timeDelta = dt > 2.0 ? 1.0 : dt;
   const error = setpoint - room;
   if (p.overheatProtection && error * acc < 0) acc /= 2.0 * Math.max(timeDelta, 0.5);
   acc = Math.min(p.accumulatedErrorThreshold, Math.max(-p.accumulatedErrorThreshold, acc + error * timeDelta));
   const offset = Math.min(p.offsetMax, Math.max(-p.offsetMax,
-    p.kp * error + p.ki * acc + p.kExt * (room - ext)));
+    p.kp * error + p.ki * acc + extWeight * p.kExt * (room - ext)));
   return { acc, offset };
 }
 
@@ -377,7 +383,11 @@ test('une soirée complète : notre sortie est celle de l\'amont, pas à pas', (
       input({ setpoint: 20, roomTemp: room, outdoorTemp: 5, dtPeriods: i === 0 ? 1 : 1, nowMs }),
       params, ours,
     );
-    const u = upstreamPi(upAcc, 20, room, 5, 1, params);
+    // Notre seul écart : le terme externe s'efface sur la bande de dépassement. Sous la consigne,
+    // le poids vaut 1 et la comparaison est stricte avec l'amont.
+    const extWeight = Math.min(1, Math.max(0, 1 - (room - 20) / REGULATION_EXT_FADE_BAND));
+    if (room <= 20) assert.equal(extWeight, 1);
+    const u = upstreamPi(upAcc, 20, room, 5, 1, params, extWeight);
     upAcc = u.acc;
     ours = o.nextState;
 
@@ -390,4 +400,43 @@ test('une soirée complète : notre sortie est celle de l\'amont, pas à pas', (
       `pas ${i} : intégrale ${ours.accumulatedError.toFixed(4)} ≠ amont ${upAcc.toFixed(4)}`,
     );
   });
+});
+
+// --- Terme externe en dépassement ----------------------------------------------
+//
+// Cas réel (forum, déc. 2026) : pièce à 23 °C pour une consigne de 20, extérieur vers −1 °C, mode
+// medium. L'amont envoyait 20,5 °C à la tête : `k_ext × (T_pièce − T_ext)` ≈ +2,4 l'emportait sur
+// l'erreur (−0,9) et l'intégrale saturée (−1). Une pièce trop chaude recevait une consigne PLUS
+// haute que la cible, et une tête qui mesure plus froid que la pièce continuait de chauffer.
+
+test('pièce 3 °C au-dessus de la consigne : l\'offset est négatif, sur les deux chemins', () => {
+  const params = REGULATION_PRESETS.medium;
+  const saturated = stateAt(-params.accumulatedErrorThreshold);
+  const world = { setpoint: 20, roomTemp: 23, outdoorTemp: -1 };
+
+  const integrating = computeOffset(input({ ...world, dtPeriods: 1 }), params, saturated);
+  const held = computeOffset(input({ ...world, dtPeriods: 0.5 }), params, saturated);
+
+  // −0,9 (kp) − 1 (ki × intégrale saturée), sans terme externe.
+  assert.ok(Math.abs(integrating.offset - -1.9) < 1e-9, `intégration : ${integrating.offset}`);
+  assert.ok(Math.abs(held.offset - -1.9) < 1e-9, `porte fermée : ${held.offset}`);
+});
+
+test('le terme externe s\'efface PROGRESSIVEMENT au-dessus de la consigne', () => {
+  const params: RegulationParams = {
+    kp: 0, ki: 0, kExt: 0.1, offsetMax: 100, accumulatedErrorThreshold: 100, overheatProtection: false,
+  };
+  const at = (roomTemp: number) => computeOffset(
+    input({ setpoint: 20, roomTemp, outdoorTemp: 0 }), params, createRegulationState(),
+  ).offset;
+
+  // Sous la consigne et pile dessus : terme plein, comme l'amont.
+  assert.ok(Math.abs(at(19) - 1.9) < 1e-9);
+  assert.ok(Math.abs(at(20) - 2.0) < 1e-9);
+  // À mi-bande (+0,5 °C) : moitié du terme. Pas de marche à la traversée de la consigne.
+  assert.ok(Math.abs(at(20.5) - 0.5 * 2.05) < 1e-9);
+  assert.ok(Math.abs(at(20.01) - at(20)) < 0.05, 'aucun saut à la traversée');
+  // Bande franchie : plus rien.
+  assert.equal(at(21), 0);
+  assert.equal(at(23), 0);
 });

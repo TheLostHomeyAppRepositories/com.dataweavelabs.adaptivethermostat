@@ -42,9 +42,13 @@ function clamp(value: number, min: number, max: number): number {
  * d'environ 2 °C à la traversée de la consigne. Sous la consigne rien ne change.
  */
 function externalTerm(kExt: number, setpoint: number, roomTemp: number, outdoorTemp: number): number {
+  const raw = kExt * (roomTemp - outdoorTemp);
+  // Négatif (dehors plus chaud que la pièce), le terme tire déjà la consigne vers le bas : en
+  // dépassement c'est le bon sens, on le garde entier. Seule la poussée vers le haut s'efface.
+  if (raw <= 0) return raw;
   const overshoot = roomTemp - setpoint;
   const weight = clamp(1 - overshoot / REGULATION_EXT_FADE_BAND, 0, 1);
-  return weight * kExt * (roomTemp - outdoorTemp);
+  return weight * raw;
 }
 
 export function computeOffset(input: RegulationInput, params: RegulationParams, state: RegulationState): RegulationResult {

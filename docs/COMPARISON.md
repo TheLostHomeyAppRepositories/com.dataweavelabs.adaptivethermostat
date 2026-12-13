@@ -117,7 +117,9 @@ liaison résout ce que l'appareil porte réellement.
 ## Verdict
 
 Sur le **cœur de régulation**, la parité est réelle : mêmes formules, mêmes constantes, mêmes cas
-limites, vérifiés contre le code Python amont et couverts par des tests.
+limites, vérifiés contre le code Python amont et couverts par des tests. Une exception, voulue : en
+auto-régulation par offset, le terme externe s'efface quand la pièce dépasse la consigne (SPEC §5.2),
+pour qu'une pièce trop chaude ne reçoive plus une consigne au-dessus de sa cible par grand froid.
 
 Sur le **périmètre**, nous couvrons le cas d'usage principal de VT — un capteur, un émetteur, une
 chaudière — et laissons de côté trois familles : la sécurité en cas de capteur muet, la gestion de

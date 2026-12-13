@@ -429,7 +429,8 @@ compenser ; en dépassement il n'y a plus rien à compenser.
 L'effacement est **linéaire sur 1 °C** (`REGULATION_EXT_FADE_BAND`) : plein à la consigne et en
 dessous, nul à `consigne + 1 °C`. Une coupure franche ferait sauter la consigne envoyée d'environ 2 °C
 au moindre centième au-dessus de la cible. Sous la consigne, la sortie reste celle de l'amont au bit
-près ; la boucle intégrale n'est pas touchée. Le mode `strong` (`k_ext = 0`) n'est pas concerné.
+près ; la boucle intégrale n'est pas touchée. Un terme externe négatif (dehors plus chaud que la
+pièce) tire déjà vers le bas : il n'est jamais effacé. Le mode `strong` (`k_ext = 0`) n'est pas concerné.
 
 **Sans capteur de température extérieure, VT saute entièrement l'auto-régulation** et envoie la consigne
 nue. Le capteur extérieur étant optionnel (§2.1), c'est ce comportement qui est retenu : pas d'offset

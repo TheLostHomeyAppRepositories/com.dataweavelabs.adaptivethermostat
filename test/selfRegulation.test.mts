@@ -440,3 +440,14 @@ test('le terme externe s\'efface PROGRESSIVEMENT au-dessus de la consigne', () =
   assert.equal(at(21), 0);
   assert.equal(at(23), 0);
 });
+
+test('dehors plus chaud que la pièce : le terme externe négatif reste entier en dépassement', () => {
+  // Il tire déjà la consigne vers le bas, dans le bon sens. L'effacer remonterait la consigne.
+  const params: RegulationParams = {
+    kp: 0, ki: 0, kExt: 0.1, offsetMax: 100, accumulatedErrorThreshold: 100, overheatProtection: false,
+  };
+  const result = computeOffset(
+    input({ setpoint: 20, roomTemp: 23, outdoorTemp: 26 }), params, createRegulationState(),
+  );
+  assert.ok(Math.abs(result.offset - -0.3) < 1e-9, `offset ${result.offset}`);
+});
